@@ -11,9 +11,11 @@ SparkFun Environmental Combo Breakout (ENS160 / BME280) を Raspberry Pi で読�
     python3 ens160_read.py --no-bme --temp 24.5 --rh 45   # 補正値を手で与える
 """
 import argparse
+import json
 import struct
 import sys
 import time
+import urllib.request
 
 from smbus2 import SMBus
 
@@ -191,6 +193,30 @@ class ENS160:
         time.sleep(0.01)
 
 
+# 学校などでプロキシが設定されていても、同じネットワーク内のサーバには直接送る
+_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+_sent_ok = False
+
+
+def send_to_server(url: str, tvoc: int, validity: int) -> None:
+    """TVOC をサーバへ JSON で POST する。失敗しても計測は止めない。"""
+    global _sent_ok
+    body = json.dumps({
+        "time": time.time(),
+        "tvoc": tvoc,
+        "validity": VALIDITY_TEXT[validity],
+    }).encode()
+    req = urllib.request.Request(url, data=body, method="POST",
+                                 headers={"Content-Type": "application/json"})
+    try:
+        with _opener.open(req, timeout=2) as res:
+            if not _sent_ok:  # 最初に成功したときだけ知らせる
+                print(f"送信OK: {url} (HTTP {res.status})")
+                _sent_ok = True
+    except OSError as e:
+        print(f"送信失敗: {url} → {e}", file=sys.stderr)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="ENS160 reader")
     ap.add_argument("--bus", type=int, default=1, help="I2C バス番号 (既定 1)")
@@ -201,6 +227,7 @@ def main() -> int:
     ap.add_argument("--no-bme", action="store_true", help="BME280 を使わない")
     ap.add_argument("--temp", type=float, help="補正用の周囲温度 [°C] (--no-bme 時)")
     ap.add_argument("--rh", type=float, help="補正用の相対湿度 [%%] (--no-bme 時)")
+    ap.add_argument("--server", help="送信先 URL (例: http://localhost:5000/api/data)")
     args = ap.parse_args()
 
     with SMBus(args.bus) as bus:
@@ -229,6 +256,11 @@ def main() -> int:
         t, rh = s.compensation_in_use()
         print(f"補正値     : {t:.2f} °C / {rh:.1f} %RH")
 
+        if args.server:
+            print(f"送信先    : {args.server}")
+        else:
+            print("送信先    : なし (--server を付けると送信します)")
+
         s.set_opmode(OPMODE_STANDARD)
         print("STANDARD モードで計測開始 (Ctrl+C で終了)\n")
 
@@ -247,12 +279,9 @@ def main() -> int:
                 if st & 0x02:  # NEWDAT
                     validity = (st >> 2) & 0x03
                     aqi, tvoc, eco2 = s.read_data()
-                    line = (f"{time.strftime('%H:%M:%S')}  "
-                            f"AQI={aqi}({AQI_TEXT.get(aqi, '?')})  "
-                            f"TVOC={tvoc:5d} ppb  eCO2={eco2:5d} ppm")
-                    if env:
-                        line += f"  | {env[0]:.1f}°C {env[1]:.0f}%RH {env[2]:.1f}hPa"
-                    print(f"{line}  [{VALIDITY_TEXT[validity]}]")
+                    print(f"{time.strftime('%H:%M:%S')}  TVOC={tvoc:5d} ppb  [{VALIDITY_TEXT[validity]}]")
+                    if args.server:
+                        send_to_server(args.server, tvoc, validity)
                 time.sleep(0.2)
         except KeyboardInterrupt:
             pass

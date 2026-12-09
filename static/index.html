@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>匂いセンサー (TVOC)</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <h1>匂いセンサー (TVOC)</h1>
+  <div>
+    <span id="now" class="now">--</span>
+    <span class="unit">ppb</span>
+  </div>
+  <div id="meta" class="meta">データ待ち…</div>
+  <div id="chart-area">
+    <canvas id="chart" height="120"></canvas>
+  </div>
+</body>
+</html>
